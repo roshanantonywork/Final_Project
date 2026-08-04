@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Upload Answer Sheet - EVA SMART</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <nav class="navbar">
+            <div class="logo">
+                <h2>EVA SMART</h2>
+            </div>
+            <ul class="nav-links">
+                <li><a href="dashboard.html">DASHBOARD</a></li>
+                <li><a href="about.html">ABOUT</a></li>
+                <li><a href="#" id="logoutLink">LOGOUT</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <div class="container">
+        <h1 class="page-title">Upload Answer Sheet</h1>
+        <p class="subtext">Scan a student's answer sheet, compare it against the answer key, and let the AI grade it.</p>
+
+        <!-- Free API Key Instructions Banner -->
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px 18px;margin-bottom:20px;">
+            <h4 style="margin:0 0 6px;color:#166534;font-size:15px;">💡 Free Gemini API Key Integration</h4>
+            <p style="margin:0;font-size:13px;color:#15803d;line-height:1.5;">
+                To enable live AI OCR &amp; evaluation using Google Gemini:
+                <br>1. Get a 100% free API key from <strong>Google AI Studio</strong> (<a href="https://aistudio.google.com/" target="_blank" style="color:#15803d;text-decoration:underline;">aistudio.google.com</a>).
+                <br>2. Set the environment variable <code>GEMINI_API_KEY</code> in your platform settings or <code>.env</code> file.
+                <br><em>(If no key is configured, the system uses automated keyword evaluation with fallback rubrics).</em>
+            </p>
+        </div>
+
+        <div class="card">
+            <form id="uploadForm">
+                <label class="field-label">Student ID</label>
+                <input type="text" name="student_id" placeholder="e.g. STU-2026-014" required>
+
+                <div class="row">
+                    <div>
+                        <label class="field-label">Answer Sheet (PDF / JPG / PNG)</label>
+                        <input type="file" name="answer_sheet" accept=".pdf,.jpg,.jpeg,.png" required>
+                    </div>
+                    <div>
+                        <label class="field-label">Master Answer Key (PDF / JPG / PNG)</label>
+                        <input type="file" name="master_key" accept=".pdf,.jpg,.jpeg,.png" required>
+                    </div>
+                </div>
+
+                <label class="field-label">
+                    Mock answers (optional JSON) &mdash; skips AI OCR, useful for testing without an API key
+                </label>
+                <textarea name="mock_answers" rows="3" placeholder='{"Q1": "Force equals mass times acceleration"}'
+                    style="width:100%;padding:10px;border:1px solid #ccc;border-radius:5px;font-family:monospace;"></textarea>
+
+                <button type="submit" style="margin-top:16px;">Scan &amp; Evaluate</button>
+            </form>
+
+            <div id="uploadSpinner" class="spinner">Scanning and evaluating&hellip; this can take a moment.</div>
+            <div id="uploadMsg" class="msg"></div>
+        </div>
+
+        <div id="resultCard" class="card" style="display:none;">
+            <h3>Evaluation Result</h3>
+            <div id="resultContent"></div>
+            <a href="dashboard.html"><button class="btn-secondary" style="width:auto;padding:10px 24px;margin-top:10px;">Back to Dashboard</button></a>
+        </div>
+    </div>
+
+    <footer>&copy; 2026 EVA SMART &mdash; AI-Powered Answer Sheet Evaluation</footer>
+
+    <script src="script.js"></script>
+    <script>
+        requireTeacherRole();
+
+        document.getElementById("logoutLink").addEventListener("click", (e) => {
+            e.preventDefault();
+            logout();
+        });
+
+        const form = document.getElementById("uploadForm");
+        const spinner = document.getElementById("uploadSpinner");
+        const msgEl = document.getElementById("uploadMsg");
+        const resultCard = document.getElementById("resultCard");
+        const resultContent = document.getElementById("resultContent");
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideMsg(msgEl);
+            resultCard.style.display = "none";
+
+            const mockField = form.mock_answers.value.trim();
+            if (mockField) {
+                try {
+                    JSON.parse(mockField);
+                } catch (err) {
+                    showMsg(msgEl, "Mock answers must be valid JSON, e.g. {\"Q1\": \"...\"}", "error");
+                    return;
+                }
+            }
+
+            const formData = new FormData(form);
+            if (!mockField) formData.delete("mock_answers");
+
+            spinner.classList.add("show");
+
+            try {
+                const response = await authFetch("/api/evaluate/upload", {
+                    method: "POST",
+                    body: formData,
+                });
+
+                spinner.classList.remove("show");
+
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({}));
+                    showMsg(msgEl, err.detail || "Evaluation failed. Please try again.", "error");
+                    return;
+                }
+
+                const data = await response.json();
+                showMsg(msgEl, "Evaluation completed successfully.", "success");
+                renderResult(data);
+            } catch (err) {
+                spinner.classList.remove("show");
+                showMsg(msgEl, "Could not reach the server. Is the backend running?", "error");
+            }
+        });
+
+        function renderResult(data) {
+            resultCard.style.display = "block";
+
+            let questionsHtml = "";
+            if (data.evaluations && data.evaluations.length > 0) {
+                questionsHtml = `
+                    <h4 style="margin:16px 0 8px;">Question-by-Question Breakdown</h4>
+                    ${data.evaluations.map(q => `
+                        <div class="question-block" style="background:#f8fafc;border:1px solid #e2e8f0;padding:12px;border-radius:6px;margin-bottom:10px;">
+                            <h5 style="margin:0 0 4px;">${q.question_id} &mdash; Score: ${q.score ?? "-"} / ${q.max_marks ?? "-"}</h5>
+                            <p style="margin:2px 0;"><strong>Extracted Answer:</strong> ${q.extracted_text || "(none)"}</p>
+                            <p style="margin:2px 0;"><strong>Feedback (What was right / wrong):</strong> ${q.feedback || "-"}</p>
+                        </div>
+                    `).join("")}
+                `;
+            }
+
+            resultContent.innerHTML = `
+                <p><strong>Record ID:</strong> ${data.record_id}</p>
+                <p><strong>Total Marks:</strong> <span style="font-size:18px;font-weight:bold;color:#0056d6;">${data.total_score} / ${data.max_possible_marks}</span></p>
+                <p><strong>AI Engine Active:</strong> ${data.ai_grading_used ? "Yes (Google Gemini)" : "Fallback keyword scoring"}</p>
+                <p><strong>Plagiarism Flagged Questions:</strong>
+                    ${data.plagiarism_flagged_questions.length
+                        ? data.plagiarism_flagged_questions.join(", ")
+                        : "None"}
+                </p>
+
+                <div style="margin-top:16px;background:#f0f7ff;border-left:4px solid #0056d6;padding:14px;border-radius:6px;">
+                    <h4 style="margin:0 0 6px;color:#0056d6;">Overall Honest Review (What was wrong with the answer sheet)</h4>
+                    <p style="margin:0;line-height:1.5;color:#222;">${data.overall_honest_review || "No overall review available."}</p>
+                </div>
+
+                ${questionsHtml}
+            `;
+            resultCard.scrollIntoView({ behavior: "smooth" });
+        }
+    </script>
+
+</body>
+</html>

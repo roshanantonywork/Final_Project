@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Results - EVA SMART</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <nav class="navbar">
+            <div class="logo">
+                <h2>EVA SMART</h2>
+            </div>
+            <ul class="nav-links">
+                <li><a href="20-0.html">HOME</a></li>
+                <li><a href="student_login.html">SWITCH STUDENT</a></li>
+                <li><a href="about.html">ABOUT</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <div class="container">
+        <h1 class="page-title">My Results</h1>
+        <p class="subtext" id="studentLabel"></p>
+
+        <div id="loadingMsg" class="spinner show">Loading your results&hellip;</div>
+        <div id="resultMsg" class="msg"></div>
+
+        <div id="submissionsWrap"></div>
+    </div>
+
+    <footer>&copy; 2026 EVA SMART &mdash; AI-Powered Answer Sheet Evaluation</footer>
+
+    <script src="script.js"></script>
+    <script>
+        const studentId = getStudentId();
+        const loadingMsg = document.getElementById("loadingMsg");
+        const resultMsg = document.getElementById("resultMsg");
+        const wrap = document.getElementById("submissionsWrap");
+        const label = document.getElementById("studentLabel");
+
+        if (!studentId) {
+            loadingMsg.classList.remove("show");
+            showMsg(resultMsg, "Please log in with your Student ID first.", "error");
+            label.textContent = "";
+        } else {
+            label.textContent = `Showing results for Student ID: ${studentId}`;
+            loadResults();
+        }
+
+        async function loadResults() {
+            try {
+                const response = await fetch(`/api/student/results/${encodeURIComponent(studentId)}`);
+                loadingMsg.classList.remove("show");
+
+                if (response.status === 404) {
+                    showMsg(resultMsg, "No evaluated submissions found yet for this Student ID.", "error");
+                    return;
+                }
+                if (!response.ok) {
+                    showMsg(resultMsg, "Something went wrong loading your results.", "error");
+                    return;
+                }
+
+                const submissions = await response.json();
+                renderSubmissions(submissions);
+            } catch (err) {
+                loadingMsg.classList.remove("show");
+                showMsg(resultMsg, "Could not reach the server. Is the backend running?", "error");
+            }
+        }
+
+        function renderSubmissions(submissions) {
+            wrap.innerHTML = submissions.map((rec) => `
+                <div class="card">
+                    <h3>Submission &mdash; ${fmtDate(rec.uploaded_at)}</h3>
+                    <p style="font-size:16px;"><strong>Marks Awarded:</strong> <span style="color:#0056d6;font-weight:bold;">${rec.total_score} / ${rec.max_possible_marks}</span></p>
+                    <p><strong>Status:</strong> ${rec.status}</p>
+
+                    <div style="margin:16px 0;background:#f0f7ff;border-left:4px solid #0056d6;padding:14px;border-radius:6px;">
+                        <h4 style="margin:0 0 6px;color:#0056d6;">AI Evaluation & Honest Review (What was wrong with the answer sheet)</h4>
+                        <p style="margin:0;line-height:1.5;color:#222;">${rec.overall_honest_review || "No detailed review available."}</p>
+                    </div>
+
+                    <h4 style="margin-top:16px;">Question Breakdown & Detailed Feedback</h4>
+                    ${rec.evaluations.map((q) => `
+                        <div class="question-block">
+                            <h4>${q.question_id}
+                                ${q.plagiarism_flag ? '<span class="badge badge-warn">Plagiarism suspected</span>' : ""}
+                            </h4>
+                            <p><strong>Extracted Text:</strong> ${q.extracted_text || "(none)"}</p>
+                            <p><strong>Score:</strong> ${q.score ?? "-"} / ${q.max_marks ?? "-"}</p>
+                            <p><strong>Feedback (What was right / wrong):</strong> ${q.feedback || "-"}</p>
+                        </div>
+                    `).join("")}
+                </div>
+            `).join("");
+        }
+    </script>
+
+</body>
+</html>

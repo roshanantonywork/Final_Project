@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Login</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <nav class="navbar">
+            <div class="logo">
+                <h2>EVA SMART</h2>
+            </div>
+
+            <ul class="nav-links">
+                <li><a href="20-0.html">HOME</a></li>
+
+                <li class="dropdown">
+                    <a href="#">LOGIN &#9662;</a>
+                    <ul class="dropdown-menu">
+                        <li><a href="student_login.html">Student Login</a></li>
+                        <li><a href="login.html">Faculty Login</a></li>
+                        <li><a href="office_login.html">Office Staff Login</a></li>
+                    </ul>
+                </li>
+
+                <li><a href="result.html">RESULT</a></li>
+                <li><a href="about.html">ABOUT</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="login-box" style="margin:0 auto;">
+            <h2>Student Login</h2>
+
+            <form id="studentLoginForm">
+                <input type="text" id="studentId" placeholder="Student ID" required>
+                <input type="password" id="studentPassword" placeholder="Password" required>
+                <button type="submit">Login</button>
+            </form>
+
+            <div id="studentMsg" class="msg"></div>
+
+            <p style="font-size:13px;color:#777;margin-top:14px;">
+                Use the Student ID and password your school's Office Staff created for you
+                to view your evaluated marks and feedback.
+            </p>
+        </div>
+    </section>
+
+    <script src="script.js"></script>
+    <script>
+        const form = document.getElementById("studentLoginForm");
+        const msgEl = document.getElementById("studentMsg");
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideMsg(msgEl);
+
+            const studentId = document.getElementById("studentId").value.trim();
+            const studentPassword = document.getElementById("studentPassword").value;
+            if (!studentId || !studentPassword) return;
+
+            try {
+                const response = await fetch("/api/student/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ student_id: studentId, password: studentPassword }),
+                });
+
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({}));
+                    showMsg(msgEl, err.detail || "Incorrect Student ID or password.", "error");
+                    return;
+                }
+
+                saveStudentId(studentId);
+                window.location.href = "result.html";
+            } catch (err) {
+                showMsg(msgEl, "Could not reach the server. Is the backend running?", "error");
+            }
+        });
+    </script>
+
+</body>
+</html>

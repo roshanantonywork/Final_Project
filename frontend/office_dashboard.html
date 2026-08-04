@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Office Dashboard - EVA SMART</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <nav class="navbar">
+            <div class="logo">
+                <h2>EVA SMART</h2>
+            </div>
+            <ul class="nav-links">
+                <li><a href="20-0.html">HOME</a></li>
+                <li><a href="about.html">ABOUT</a></li>
+                <li><a href="#" id="logoutLink">LOGOUT</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <div class="container">
+
+        <div class="top-actions">
+            <div>
+                <h1 style="margin:0;">Office Dashboard</h1>
+                <p style="color:#666;margin:4px 0 0;">Create and manage Faculty and Student logins.</p>
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Create Faculty Account</h3>
+            <form id="createTeacherForm">
+                <label class="field-label">Faculty Username / Email</label>
+                <input type="text" name="username" placeholder="e.g. jane.doe@school.com" required>
+
+                <label class="field-label">Password</label>
+                <input type="password" name="password" placeholder="Set a login password" required minlength="6">
+
+                <button type="submit" style="margin-top:16px;">Create Faculty Login</button>
+            </form>
+            <div id="teacherMsg" class="msg"></div>
+        </div>
+
+        <div class="card">
+            <h3>Create Student Account</h3>
+            <form id="createStudentForm">
+                <label class="field-label">Student ID</label>
+                <input type="text" name="student_id" placeholder="e.g. STU-2026-014" required>
+
+                <label class="field-label">Full Name (optional)</label>
+                <input type="text" name="full_name" placeholder="e.g. John Smith">
+
+                <label class="field-label">Password</label>
+                <input type="password" name="password" placeholder="Set a login password" required minlength="6">
+
+                <button type="submit" style="margin-top:16px;">Create Student Login</button>
+            </form>
+            <div id="studentMsg" class="msg"></div>
+        </div>
+
+        <div class="card">
+            <h3>Faculty Accounts</h3>
+            <div id="teachersLoadingMsg" class="spinner show">Loading&hellip;</div>
+            <table id="teachersTable" style="display:none;">
+                <thead>
+                    <tr><th>Username</th><th>Created</th></tr>
+                </thead>
+                <tbody id="teachersBody"></tbody>
+            </table>
+            <div id="teachersEmptyMsg" class="msg"></div>
+        </div>
+
+        <div class="card">
+            <h3>Student Accounts</h3>
+            <div id="studentsLoadingMsg" class="spinner show">Loading&hellip;</div>
+            <table id="studentsTable" style="display:none;">
+                <thead>
+                    <tr><th>Student ID</th><th>Name</th><th>Created</th></tr>
+                </thead>
+                <tbody id="studentsBody"></tbody>
+            </table>
+            <div id="studentsEmptyMsg" class="msg"></div>
+        </div>
+
+    </div>
+
+    <footer>&copy; 2026 EVA SMART &mdash; AI-Powered Answer Sheet Evaluation</footer>
+
+    <script src="script.js"></script>
+    <script>
+        requireOfficeRole();
+
+        document.getElementById("logoutLink").addEventListener("click", (e) => {
+            e.preventDefault();
+            logout();
+        });
+
+        const teacherForm = document.getElementById("createTeacherForm");
+        const teacherMsg = document.getElementById("teacherMsg");
+        const studentForm = document.getElementById("createStudentForm");
+        const studentMsg = document.getElementById("studentMsg");
+
+        teacherForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideMsg(teacherMsg);
+            const formData = new FormData(teacherForm);
+            const payload = {
+                username: formData.get("username").trim(),
+                password: formData.get("password"),
+            };
+
+            try {
+                const response = await authFetch("/api/office/create-teacher", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+                const data = await response.json();
+
+                if (!response.ok) {
+                    showMsg(teacherMsg, data.detail || "Could not create faculty account.", "error");
+                    return;
+                }
+
+                showMsg(teacherMsg, `Faculty account created — Username: ${data.username}`, "success");
+                teacherForm.reset();
+                loadTeachers();
+            } catch (err) {
+                showMsg(teacherMsg, "Could not reach the server.", "error");
+            }
+        });
+
+        studentForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideMsg(studentMsg);
+            const formData = new FormData(studentForm);
+            const payload = {
+                student_id: formData.get("student_id").trim(),
+                full_name: formData.get("full_name").trim() || null,
+                password: formData.get("password"),
+            };
+
+            try {
+                const response = await authFetch("/api/office/create-student", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+                const data = await response.json();
+
+                if (!response.ok) {
+                    showMsg(studentMsg, data.detail || "Could not create student account.", "error");
+                    return;
+                }
+
+                showMsg(studentMsg, `Student account created — Student ID: ${data.student_id}`, "success");
+                studentForm.reset();
+                loadStudents();
+            } catch (err) {
+                showMsg(studentMsg, "Could not reach the server.", "error");
+            }
+        });
+
+        async function loadTeachers() {
+            const loadingMsg = document.getElementById("teachersLoadingMsg");
+            const table = document.getElementById("teachersTable");
+            const tbody = document.getElementById("teachersBody");
+            const emptyMsg = document.getElementById("teachersEmptyMsg");
+
+            loadingMsg.classList.add("show");
+            table.style.display = "none";
+            hideMsg(emptyMsg);
+
+            try {
+                const response = await authFetch("/api/office/teachers");
+                const teachers = await response.json();
+                loadingMsg.classList.remove("show");
+
+                if (!response.ok) {
+                    showMsg(emptyMsg, "Could not load faculty accounts.", "error");
+                    return;
+                }
+                if (teachers.length === 0) {
+                    showMsg(emptyMsg, "No faculty accounts yet.", "success");
+                    return;
+                }
+
+                tbody.innerHTML = teachers.map((t) => `
+                    <tr>
+                        <td>${t.username}</td>
+                        <td>${fmtDate(t.created_at)}</td>
+                    </tr>
+                `).join("");
+                table.style.display = "table";
+            } catch (err) {
+                loadingMsg.classList.remove("show");
+                showMsg(emptyMsg, "Could not reach the server.", "error");
+            }
+        }
+
+        async function loadStudents() {
+            const loadingMsg = document.getElementById("studentsLoadingMsg");
+            const table = document.getElementById("studentsTable");
+            const tbody = document.getElementById("studentsBody");
+            const emptyMsg = document.getElementById("studentsEmptyMsg");
+
+            loadingMsg.classList.add("show");
+            table.style.display = "none";
+            hideMsg(emptyMsg);
+
+            try {
+                const response = await authFetch("/api/office/students");
+                const students = await response.json();
+                loadingMsg.classList.remove("show");
+
+                if (!response.ok) {
+                    showMsg(emptyMsg, "Could not load student accounts.", "error");
+                    return;
+                }
+                if (students.length === 0) {
+                    showMsg(emptyMsg, "No student accounts yet.", "success");
+                    return;
+                }
+
+                tbody.innerHTML = students.map((s) => `
+                    <tr>
+                        <td>${s.student_id}</td>
+                        <td>${s.full_name || "-"}</td>
+                        <td>${fmtDate(s.created_at)}</td>
+                    </tr>
+                `).join("");
+                table.style.display = "table";
+            } catch (err) {
+                loadingMsg.classList.remove("show");
+                showMsg(emptyMsg, "Could not reach the server.", "error");
+            }
+        }
+
+        loadTeachers();
+        loadStudents();
+    </script>
+
+</body>
+</html>

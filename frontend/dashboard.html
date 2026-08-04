@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teacher Dashboard - EVA SMART</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <nav class="navbar">
+            <div class="logo">
+                <h2>EVA SMART</h2>
+            </div>
+            <ul class="nav-links">
+                <li><a href="20-0.html">HOME</a></li>
+                <li><a href="about.html">ABOUT</a></li>
+                <li><a href="#" id="logoutLink">LOGOUT</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <div class="container">
+
+        <div class="top-actions">
+            <div>
+                <h1 style="margin:0;">Teacher Dashboard</h1>
+                <p style="color:#666;margin:4px 0 0;">Review submissions, AI scoring, and plagiarism flags.</p>
+            </div>
+            <a href="upload.html"><button style="width:auto;padding:12px 26px;">+ Upload Answer Sheet</button></a>
+        </div>
+
+        <div class="card">
+            <h3>All Submissions</h3>
+            <div id="loadingMsg" class="spinner show">Loading records&hellip;</div>
+            <div id="recordsMsg" class="msg"></div>
+            <table id="recordsTable" style="display:none;">
+                <thead>
+                    <tr>
+                        <th>Student ID</th>
+                        <th>Score</th>
+                        <th>Status</th>
+                        <th>Plagiarism</th>
+                        <th>Uploaded</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="recordsBody"></tbody>
+            </table>
+        </div>
+
+        <div id="detailCard" class="card" style="display:none;">
+            <h3>Submission Detail</h3>
+            <div id="detailContent"></div>
+        </div>
+
+    </div>
+
+    <footer>&copy; 2026 EVA SMART &mdash; AI-Powered Answer Sheet Evaluation</footer>
+
+    <script src="script.js"></script>
+    <script>
+        requireTeacherRole();
+
+        document.getElementById("logoutLink").addEventListener("click", (e) => {
+            e.preventDefault();
+            logout();
+        });
+
+        const loadingMsg = document.getElementById("loadingMsg");
+        const recordsMsg = document.getElementById("recordsMsg");
+        const table = document.getElementById("recordsTable");
+        const tbody = document.getElementById("recordsBody");
+        const detailCard = document.getElementById("detailCard");
+        const detailContent = document.getElementById("detailContent");
+
+        let allRecords = [];
+
+        async function loadRecords() {
+            try {
+                const response = await authFetch("/api/records");
+                loadingMsg.classList.remove("show");
+
+                if (!response.ok) {
+                    showMsg(recordsMsg, "Could not load records from the server.", "error");
+                    return;
+                }
+
+                allRecords = await response.json();
+                if (allRecords.length === 0) {
+                    showMsg(recordsMsg, "No submissions yet. Upload an answer sheet to get started.", "success");
+                    return;
+                }
+
+                renderTable();
+            } catch (err) {
+                loadingMsg.classList.remove("show");
+                showMsg(recordsMsg, err.message || "Could not reach the server.", "error");
+            }
+        }
+
+        function renderTable() {
+            tbody.innerHTML = "";
+            allRecords.forEach((rec) => {
+                const flagged = rec.evaluations.some((q) => q.plagiarism_flag);
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+                    <td>${rec.student_id}</td>
+                    <td>${rec.total_score} / ${rec.max_possible_marks}</td>
+                    <td>${rec.status}</td>
+                    <td>${flagged
+                        ? '<span class="badge badge-warn">Flagged</span>'
+                        : '<span class="badge badge-ok">Clear</span>'}</td>
+                    <td>${fmtDate(rec.uploaded_at)}</td>
+                    <td><button class="btn-link" data-id="${rec.record_id}">View</button></td>
+                `;
+                tbody.appendChild(tr);
+            });
+            table.style.display = "table";
+
+            tbody.querySelectorAll("button[data-id]").forEach((btn) => {
+                btn.addEventListener("click", () => showDetail(btn.dataset.id));
+            });
+        }
+
+        function showDetail(recordId) {
+            const rec = allRecords.find((r) => r.record_id === recordId);
+            if (!rec) return;
+
+            detailCard.style.display = "block";
+            detailContent.innerHTML = `
+                <div style="background:#eef6ff;border:1px solid #b3d7ff;border-radius:8px;padding:16px;margin-bottom:20px;">
+                    <p style="margin:0 0 8px;font-size:15px;"><strong>Student ID:</strong> ${rec.student_id} &nbsp;|&nbsp;
+                       <strong>Marks Awarded:</strong> ${rec.total_score} / ${rec.max_possible_marks} &nbsp;|&nbsp;
+                       <strong>Uploaded:</strong> ${fmtDate(rec.uploaded_at)}</p>
+                    <div style="margin-top:12px;background:#ffffff;padding:14px;border-radius:6px;border-left:4px solid #0056d6;">
+                        <h4 style="margin:0 0 6px;color:#0056d6;">AI Evaluation & Honest Review (What was wrong with the answer sheet)</h4>
+                        <p style="margin:0;line-height:1.5;color:#333;">${rec.overall_honest_review || "No review generated."}</p>
+                    </div>
+                </div>
+
+                <h4 style="margin-bottom:12px;">Question-by-Question Analysis & Review</h4>
+                ${rec.evaluations.map((q) => `
+                    <div class="question-block">
+                        <h4>${q.question_id}
+                            ${q.plagiarism_flag ? '<span class="badge badge-warn">Plagiarism suspected</span>' : ""}
+                        </h4>
+                        <p><strong>Extracted answer:</strong> ${q.extracted_text || "(none)"}</p>
+                        <p><strong>Score:</strong> ${q.score ?? "-"} / ${q.max_marks ?? "-"}</p>
+                        <p><strong>Feedback (What was right / wrong):</strong> ${q.feedback || "-"}</p>
+
+                        <details style="margin-top:8px;">
+                            <summary style="cursor:pointer;color:#0056d6;">Override this score</summary>
+                            <form class="override-form" data-record="${rec.record_id}" data-question="${q.question_id}" style="margin-top:10px;">
+                                <label class="field-label">New score</label>
+                                <input type="number" step="0.5" name="new_score" value="${q.score ?? 0}" required>
+                                <label class="field-label">New feedback</label>
+                                <input type="text" name="new_feedback" value="${q.feedback || ""}" required>
+                                <label class="field-label">Reason for override</label>
+                                <input type="text" name="override_reason" placeholder="e.g. partial credit for correct method">
+                                <button type="submit" class="btn-secondary" style="margin-top:10px;">Save Override</button>
+                            </form>
+                        </details>
+                    </div>
+                `).join("")}
+            `;
+
+            detailContent.querySelectorAll(".override-form").forEach((form) => {
+                form.addEventListener("submit", handleOverride);
+            });
+
+            detailCard.scrollIntoView({ behavior: "smooth" });
+        }
+
+        async function handleOverride(e) {
+            e.preventDefault();
+            const form = e.target;
+            const recordId = form.dataset.record;
+            const questionId = form.dataset.question;
+
+            const payload = {
+                question_id: questionId,
+                new_score: parseFloat(form.new_score.value),
+                new_feedback: form.new_feedback.value,
+                override_reason: form.override_reason.value,
+            };
+
+            try {
+                const response = await authFetch(`/api/records/${recordId}/override`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+
+                if (!response.ok) {
+                    alert("Override failed. Please try again.");
+                    return;
+                }
+
+                const data = await response.json();
+                const idx = allRecords.findIndex((r) => r.record_id === recordId);
+                allRecords[idx] = data.updated_record;
+                renderTable();
+                showDetail(recordId);
+            } catch (err) {
+                alert("Could not reach the server.");
+            }
+        }
+
+        loadRecords();
+    </script>
+
+</body>
+</html>
